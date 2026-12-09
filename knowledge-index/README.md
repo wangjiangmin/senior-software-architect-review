@@ -17,6 +17,7 @@
 | 07 | 软件工程（CMMI / ISO 25010） | ⭐⭐⭐ | [07-software-engineering.md](./07-software-engineering.md) |
 | 08 | 项目管理（CPM / PERT / EVM） | ⭐⭐⭐ | [08-project-management.md](./08-project-management.md) |
 | 09 | 软件度量（FP / McCabe / 耦合内聚） | ⭐⭐⭐ | [09-software-metrics.md](./09-software-metrics.md) |
+| 23 | 专业英语（5 套短文 × 5 题） | ⭐⭐⭐ | [23-english-reading.md](./23-english-reading.md) |
 
 ## 🏛️ 架构核心（三科通用）
 
@@ -40,6 +41,9 @@
 | 20 | 可靠性（MTBF / SLA / 冗余） | ⭐⭐⭐⭐ | [20-reliability.md](./20-reliability.md) |
 | 21 | 安全（STRIDE / CIA / 等保） | ⭐⭐⭐⭐ | [21-security.md](./21-security.md) |
 | 22 | 嵌入式 + 实时调度（RM/EDF） | ⭐⭐⭐ | [22-embedded.md](./22-embedded.md) |
+| 24 | DevOps 与 Serverless（CI/CD / 发布策略 / FaaS） | ⭐⭐⭐⭐ | [24-devops-serverless.md](./24-devops-serverless.md) |
+| 25 | 企业应用集成（EAI / ESB / EIP） | ⭐⭐⭐ | [25-enterprise-integration.md](./25-enterprise-integration.md) |
+| 26 | SOA 与架构演化（编排 / 绞杀者 / 6R） | ⭐⭐⭐⭐ | [26-soa-evolution.md](./26-soa-evolution.md) |
 
 ## 三种例题形式说明
 

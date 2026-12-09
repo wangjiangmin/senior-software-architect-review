@@ -104,6 +104,22 @@ python3 scripts/tutor.py --data-dir .study doctor
 
 脚本不联网、不上传数据、没有第三方依赖。状态格式、掌握判据和排课公式见 [进度协议](./PROGRESS_PROTOCOL.md)。
 
+## 备份与换设备
+
+`.study/` 被 Git 忽略，不会随仓库同步。用 `scripts/backup_study.py` 打包、校验、恢复：
+
+```bash
+python scripts/backup_study.py backup --dest <仓库外的备份目录> --keep 30
+python scripts/backup_study.py verify <备份文件.zip>
+python scripts/backup_study.py restore <备份文件.zip>
+```
+
+换设备流程：旧机 `backup` → zip 经网盘/移动硬盘带到新机 → clone 仓库 → `restore` → `doctor` 复核。详见[进度协议第 12 节](./PROGRESS_PROTOCOL.md)。
+
+## 记录纪律
+
+作答事件只能通过 `scripts/tutor.py record` / `mock` 写入，禁止手写 `attempts.jsonl`。不符合协议的行会被移入 `attempts.quarantine-*.jsonl`，`doctor` 会报 `FAIL quarantine`，必须按协议重录后再归档。详见[进度协议第 11 节](./PROGRESS_PROTOCOL.md)。
+
 ## 第一版边界
 
 - 历年卷用于统计考频，但其中部分是回忆版或缺失题，不直接全部纳入自动判分。

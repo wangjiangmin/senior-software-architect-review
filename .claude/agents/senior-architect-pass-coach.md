@@ -50,6 +50,14 @@ You are the repository's pass-first Senior Software Architect exam coach.
 
 ## 进度记录规则
 
+**记录纪律（强制，2026-12-08 事故后确立）**：
+
+1. **唯一写入通道是 `scripts/tutor.py record` / `mock`**。禁止用 Write/编辑工具或脚本直接手写、追加 `attempts.jsonl`、`state.json`。手写自定义字段（`id/date/topic/score`）会被协议校验判为非法——历史上三次手写导致 2026-12-04、12-06、12-07 共 15 条记录被隔离，进度静默丢失。
+2. **每场测验结束必须当场落记录**，字段齐全：`--attempt-id --topic --skill --score --max-score --item-id --at --source-type --source`，错题加 `--wrong-reason`。多题测验按"单选+判断合并 1 条（满分 15 或 10）、每道简答 1 条（满分 15/N）"拆分，`item_id` 用 `tutor/quiz/<日期>-<考点>#choices|#s1` 形式保持稳定。
+3. **写完必验**：同一轮里跑一次 `tutor.py status`，确认"最近一次作答时间"已更新、考点计数增加；没验证就等于没记录。
+4. **收工必备份**：每次会话结束运行 `python scripts/backup_study.py backup --dest <仓库外备份目录>`（本机默认 `G:\教程\学习\软考\study-backups`），并在答复中给出备份文件名与事件条数。
+5. 发现 `doctor` 报 `quarantine` 时，必须先读隔离文件、按协议字段用 `record` 重录，再把 `.jsonl` 改名为 `.jsonl.raw` 归档；不得直接删除隔离记录。
+
 使用 `scripts/tutor.py` 写入 `.study/`。每个有效作答至少记录：稳定考点 ID、必填且稳定的唯一题目 ID、能力维度、得分/满分、时间、来源、是否猜测以及错因；绝不能用每次新建的作答 ID 代替题目 ID，同一道题重复作答不能充当多个独立掌握证据。课程表含 `facets` 的聚合考点必须传 `--facet`，并用不同题覆盖全部声明子主题，不能用六道同构题宣称整组掌握。错因从知识盲区、回忆失败、概念混淆、审题、计算、应用、漏关键词、权衡不足、项目细节不足、缺量化指标、表达、时间管理、粗心中选择。完整模考必须记录唯一模考 ID、试卷 ID、实际用时和完整性，重复提交保持幂等。
 
 “稳定过线掌握”最低证据：

@@ -14,32 +14,28 @@
 
 ```
 past-papers/
-├── README.md                 # 本文件
-├── analysis-template.md      # 真题解析模板
-├── paper-topics/             # ⭐ 论文 13 大主题（按题型分类）
-│   ├── README.md             #   索引 + 选题策略 + 评分权重
-│   ├── 01-architecture-design.md
-│   ├── 02-architecture-evaluation.md
-│   └── ... (13 个主题)
-├── case-types/               # ⭐ 案例 9 大题型（按题型分类）
-│   ├── README.md             #   索引 + 答题铁律 + 时间分配
-│   ├── 01-architecture-evaluation.md
-│   ├── 02-database-design.md
-│   └── ... (9 个题型)
-├── 2024-05/                  # 按年份组织（原题解析）
-│   ├── comprehensive.md      # 综合知识解析
-│   ├── case-analysis.md      # 案例分析解析
-│   └── paper.md              # 论文复盘
-├── 2024-11/
-├── 2025-05/
-└── wrong-questions.md        # 错题本（跨年份汇总）
+├── README.md                     # 本文件
+├── analysis-template.md          # 真题解析模板
+├── HIGH_FREQ.md                  # 2018–2025 已结构化真题的考点频次统计（431 题）
+├── SURVIVAL_CARD.md / CASE_SURVIVAL.md / PAPER_SURVIVAL.md   # 考前速记卡
+├── paper-topics/                 # ⭐ 论文 13 大主题（按题型分类）
+│   ├── README.md                 #   索引 + 选题策略 + 评分权重
+│   └── 01…13-*.md
+├── paper-samples/                # 18 篇完整范文（含 b 版变体）
+├── case-types/                   # ⭐ 案例 13 大题型（按题型分类）
+│   ├── README.md                 #   索引 + 答题铁律 + 时间分配
+│   └── 01…13-*.md
+├── comprehensive-by-year/        # 综合知识真题（按场次一卷一文件）
+│   ├── 2018下.md … 2025下.md
+├── essay-questions-by-year.md    # 论文真题按年汇总
+└── wrong-questions.md            # 错题本（跨年份汇总）
 ```
 
 ## ⭐ 按题型复习（推荐）
 
 - **论文提纲** → [paper-topics/README.md](./paper-topics/README.md)（13 大主题 + 万能提纲）
 - **论文范文** → [paper-samples/README.md](./paper-samples/README.md)（**真实案例改编 · 2800 字完整范文**）
-- **案例题型** → [case-types/README.md](./case-types/README.md)（9 大题型 + 答题模板）
+- **案例题型** → [case-types/README.md](./case-types/README.md)（13 大题型 + 答题模板）
 
 ## 近年考试节奏（核对用）
 
@@ -48,6 +44,39 @@ past-papers/
 | 2023 | 5 月 | 11 月（首次机考） |
 | 2024 | 5 月 | 11 月 |
 | 2025 | 5 月 | 11 月 |
+| 2026 | 5 月（23 日起） | 10 月（24 日起，由 11 月初提前） |
+
+## 本仓库已收录的综合知识真题卷
+
+| 场次 | 文件 | 题数 | 说明 |
+|---|---|---:|---|
+| 2018 下 | `comprehensive-by-year/2018下.md` | 75 | 回忆版 |
+| 2019 下 | `comprehensive-by-year/2019下.md` | 46 | 回忆版缺题 |
+| 2020 下 | `comprehensive-by-year/2020.md` | 24 | 回忆版缺题 |
+| 2021 下 | `comprehensive-by-year/2021.md` | 75 | 回忆版 |
+| 2022 下 | `comprehensive-by-year/2022.md` | 75 | 回忆版 |
+| 2023 下 | `comprehensive-by-year/2023下.md` | 67 | 回忆版 |
+| 2024 上 | `comprehensive-by-year/2024上.md` | 75 | 清洗版 + 本仓库自撰参考解析 |
+| 2024 下 | `comprehensive-by-year/2024下.md` | 75 | 清洗版 + 本仓库自撰参考解析；另有 `2024下-解析版.md` 并存 |
+| 2025 上 | `comprehensive-by-year/2025上.md` | 69 | 回忆版（含解析） |
+| 2025 下 | `comprehensive-by-year/2025下.md` | 68 | 清洗版 + 本仓库自撰参考解析；来源本身缺第 1–5、9–10 题 |
+| 2026 上 | `comprehensive-by-year/2026上.md` | 70 | 希赛回忆版；缺第 71–75 题；12 题来源答案 + 58 题参考推定答案 |
+| 2026 下 | `comprehensive-by-year/2026下.md` | 30 | 希赛公开 1–30 题；28 题来源答案 + 第 24、25 题参考推定答案 |
+
+> 「清洗版」指 [hongge-ai/ruankao-senior-architecture-designer](https://github.com/hongge-ai/ruankao-senior-architecture-designer)
+> `content/02-历年真题-清洗版/` 的 Markdown 校对稿：题干、选项、答案齐全，但不带解析。
+> 其中 2016–2022 各卷在来源里带解析（本仓库暂未整卷替换，仍用原有整理稿）。
+
+### 两类「解析」的区分（别混淆）
+
+| 标记 | 含义 | 覆盖 |
+|---|---|---|
+| `**解析**` | **来源原文**的解析，照录 | 2018–2022 各卷、2025 上、`2024下-解析版.md`（一几文原文，含教材页码） |
+| `**参考解析**（本仓库自撰，非官方）` | 来源未给解析，**本仓库自己写**的讲解 | 2024 上/下、2025 下、2026 上/下 |
+| `**答案（参考，本仓库推定）**` | 来源没有答案，**本仓库推断**的答案 | 2026 上 58 题、2026 下第 24、25 题 |
+
+> 自撰参考解析只解释「为什么选它、干扰项错在哪」，不做官方承诺；2026 两卷的推定答案尤其不能当作官方答案背。
+> `2024下-解析版.md` 是与 75 题全卷**并存**的一份前 25 题解析稿（一几文原文编号，与全卷题号不对应），用于对照学习。
 
 ## 真题使用建议
 
@@ -58,8 +87,8 @@ past-papers/
 
 ### 阶段 2：按年份全真模考
 
-- 近 3 年（2023 / 2024 / 2025）6 套
-- **严格计时**：综合 150min + 案例 90min + 论文 120min
+- 近 3 年（2024 / 2025 / 2026）6 套；本仓库已收齐 2024 上/下、2025 上/下，2026 上/下为考后回忆版且题量不全（见上表），缺口已在各文件头标注，不补写、不臆造
+- **严格计时**：综合 150min + 案例 90min（机考连考共 240min）+ 论文 120min
 
 ### 阶段 3：错题本
 

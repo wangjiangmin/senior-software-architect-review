@@ -196,3 +196,42 @@ priority =
 - 所有替换采用“同目录临时文件 → 内容校验 → `fsync` → 原子替换 → 同步父目录”。建档时即创建有效 `state.json.bak`。
 - 遇到空文件、截断 JSON、嵌套字段类型错误、重复 ID 或状态/日志集合不一致时，停止正常写入并报告。
 - 修复以事件日志重建状态；先复制保留损坏主文件为 `.corrupt.*`，再原子替换主状态。即使主状态缺失，也允许从日志恢复。
+
+## 11. 写入纪律（2026-12-08 事故后补）
+
+事故经过：2026-12-04、12-06、12-07 三次测验由教练手写 `attempts.jsonl`，字段写成 `{"id","date","topic","score"}`，不符合第 5 节协议；脚本按设计拒绝解析，并将这些行隔离，导致三天学习进度在 `status` 中消失，换会话后"进度对不上"。
+
+约束：
+
+1. **唯一合法写入通道是 `scripts/tutor.py record` / `mock`**，禁止任何工具直接编辑 `attempts.jsonl` 或 `state.json`。
+2. **非法行必须隔离，不得静默丢弃，也不得阻断后续写入**：`load_profile_and_state` 会先调用 `repair_attempts_log`，把坏行连同行号、时间写入 `attempts.quarantine-<YYYYMMDD>.jsonl`，再让主日志继续服务。
+3. **隔离文件必须被看见**：`doctor` 对存在隔离文件的情况报 `FAIL quarantine`，并给出待重录行数；重录完成后把 `.jsonl` 改名为 `.jsonl.raw` 归档，证据保留、告警解除。
+4. **写后必须验证**：每次记录后运行 `status`，确认 `last_session_at` 更新。
+5. 回归测试：`tests/test_tutor.py::test_non_protocol_log_line_is_quarantined_instead_of_blocking_progress`。
+
+## 12. 备份、换会话与迁移（2026-12-08 补）
+
+`.study/` 被 Git 忽略（第 2 节），因此**不会随仓库同步**：换设备 clone 后进度为零；清理磁盘也容易误删。用 `scripts/backup_study.py` 兜底：
+
+```bash
+# 打包（含 manifest 哈希），默认只保留最近 N 份
+python scripts/backup_study.py backup --dest <仓库外的备份目录> --keep 30
+
+# 校验任意一份备份
+python scripts/backup_study.py verify <备份文件.zip>
+
+# 恢复（自动把现有状态另存为 .study-before-restore-<时间>，再覆盖）
+python scripts/backup_study.py restore <备份文件.zip>
+
+# 列出可用备份
+python scripts/backup_study.py list --dest <备份目录>
+```
+
+| 场景 | 做法 |
+|---|---|
+| 同一台机器新开会话 | 无需操作：新会话按 `AGENTS.md` 读 `.study/`，`status` 即当前进度 |
+| 换设备 | 先 `backup`，把 zip 经网盘/移动硬盘带到新机，clone 仓库后 `restore`，再 `doctor` |
+| 网盘自动同步 | 把 `--dest` 指向网盘同步目录，并配一条收工备份习惯（教练规范要求每次收工备份） |
+| 误删/覆盖 | `restore` 最近一份 zip；或从 `.study-before-restore-*` 目录取回 |
+
+备份内容不含 `.tutor.lock`、`.tmp` 和已归档的 `.raw`，因此体积极小（约 100 KB）。

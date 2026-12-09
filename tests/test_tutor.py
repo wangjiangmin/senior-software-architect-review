@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import json
 import re
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import unquote
@@ -28,6 +31,81 @@ TUTOR_SCRIPT = REPO_ROOT / "scripts" / "tutor.py"
 CURRICULUM_PATH = REPO_ROOT / "tutor" / "curriculum.json"
 SUBJECTS = {"comprehensive", "case", "essay"}
 PASS_READY_STATES = {"mastered", "pass_ready", "pass-ready", "ready"}
+
+
+def _probe_directory_creation(base: Path) -> bool:
+    """判断当前进程能否在 base 下新建目录。
+
+    受限令牌（Codex/DSH 沙箱）下工作区根目录常常没有 ``FILE_ADD_SUBDIRECTORY``，
+    需要提前探测，而不是让 40 个用例一起报 WinError 5。
+    """
+
+    probe = base / ("tmp-probe-" + uuid.uuid4().hex)
+    try:
+        os.mkdir(probe)
+    except OSError:
+        return False
+    shutil.rmtree(probe, ignore_errors=True)
+    return True
+
+
+def _default_temp_root() -> Path:
+    """临时根：优先工作区内的 ``.tmptest/``，不可用时退回系统临时目录。"""
+
+    candidates = [REPO_ROOT / ".tmptest", Path(tempfile.gettempdir()) / "tutor-tests"]
+    fallback = Path(tempfile.gettempdir())
+    for candidate in candidates:
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        if _probe_directory_creation(candidate):
+            return candidate
+    return fallback
+
+
+class _TempDirectory:
+    """``tempfile.TemporaryDirectory`` 的受限令牌兼容替代。
+
+    Windows 上 ``mkdtemp`` 使用 ``mode=0o700``，会落成 owner-only 的受保护 DACL；
+    沙箱进程跑在受限令牌里，连它自己新建的目录都没有 ACE，子进程必然
+    ``WinError 5``。这里改为不传 ``mode`` 的 ``os.mkdir``，让目录继承父目录 ACL。
+
+    清理只针对本次新建、且名称带 ``tmp-`` 前缀、父目录正是自己选中根目录的路径；
+    清理失败不升级为测试失败（夹具残留比假失败更无害）。
+    """
+
+    def __init__(self, dir: Path | str | None = None) -> None:
+        self._requested_base = Path(dir) if dir is not None else None
+        self._base: Path | None = None
+        self._path: Path | None = None
+
+    def __enter__(self) -> str:
+        base = self._requested_base
+        if base is None:
+            base = _default_temp_root()
+        base.mkdir(parents=True, exist_ok=True)
+        self._base = base
+        self._path = base / ("tmp-" + uuid.uuid4().hex)
+        os.mkdir(self._path)  # 不传 mode：继承 ACL
+        return str(self._path)
+
+    def __exit__(self, *_exc_info: object) -> None:
+        path = self._path
+        base = self._base
+        if path is None or base is None:
+            return
+        if path.parent == base and path.name.startswith("tmp-"):
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def _skip_if_repository_directories_are_read_only() -> None:
+    """受限令牌禁止在仓库内建目录时跳过该场景，而不是伪装成通过。"""
+
+    if not _probe_directory_creation(REPO_ROOT):
+        raise unittest.SkipTest(
+            "当前受限令牌禁止在仓库内新建目录，无法构造“仓库内未忽略目录”场景"
+        )
 
 
 def _run_cli(
@@ -58,6 +136,8 @@ def _run_cli(
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if expected_returncode is not None and completed.returncode != expected_returncode:
@@ -297,7 +377,7 @@ class TutorAcceptanceTest(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)), "curriculum topic IDs must be unique")
 
     def test_init_persists_profile_and_status_is_readable(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary) / "private-study"
             self._init(data_dir)
             self.assertTrue(data_dir.is_dir())
@@ -309,11 +389,160 @@ class TutorAcceptanceTest(unittest.TestCase):
             self.assertIn(45, _values_for_key(status, "daily_minutes"))
             self.assertIn("backend", _values_for_key(status, "background"))
 
+    def test_profile_command_updates_the_existing_profile(self) -> None:
+        with _TempDirectory() as temporary:
+            data_dir = Path(temporary) / "private-study"
+            self._init(data_dir)
+            initial_profile = json.loads(
+                (data_dir / "profile.json").read_text(encoding="utf-8")
+            )
+
+            completed = _run_cli(
+                data_dir,
+                "profile",
+                "--exam-date",
+                "2027-05-22",
+                "--daily-minutes",
+                "120",
+                "--background",
+                "paper focus",
+            )
+            self.assertIn("2027-05-22", completed.stdout)
+            self.assertIn("120", completed.stdout)
+
+            status = self._status(data_dir)
+            self.assertIn("2027-05-22", _values_for_key(status, "exam_date"))
+            self.assertIn(120, _values_for_key(status, "daily_minutes"))
+            self.assertIn("paper focus", _values_for_key(status, "background"))
+
+            # 建档时间与 schema 版本不能被“顺手”改掉。
+            profile = json.loads((data_dir / "profile.json").read_text(encoding="utf-8"))
+            self.assertEqual(profile["created_at"], initial_profile["created_at"])
+            self.assertEqual(profile["schema_version"], initial_profile["schema_version"])
+
+            # 旧档案留了一份备份，dashboard 同步反映新考期与预算。
+            backup = json.loads(
+                (data_dir / "profile.json.bak").read_text(encoding="utf-8")
+            )
+            self.assertEqual(backup["exam_date"], initial_profile["exam_date"])
+            self.assertEqual(backup["daily_minutes"], initial_profile["daily_minutes"])
+            dashboard = (data_dir / "dashboard.md").read_text(encoding="utf-8")
+            self.assertIn("2027-05-22", dashboard)
+            self.assertIn("120 分钟", dashboard)
+
+    def test_profile_update_is_idempotent_and_does_not_rewrite_files(self) -> None:
+        with _TempDirectory() as temporary:
+            data_dir = Path(temporary) / "private-study"
+            self._init(data_dir)
+            _run_cli(data_dir, "profile", "--daily-minutes", "90")
+            profile_bytes = (data_dir / "profile.json").read_bytes()
+            backup_bytes = (data_dir / "profile.json.bak").read_bytes()
+            dashboard_bytes = (data_dir / "dashboard.md").read_bytes()
+
+            repeated = _run_cli(data_dir, "profile", "--daily-minutes", "90")
+            self.assertIn("无需变更", repeated.stdout)
+            self.assertEqual((data_dir / "profile.json").read_bytes(), profile_bytes)
+            self.assertEqual(
+                (data_dir / "profile.json.bak").read_bytes(), backup_bytes
+            )
+            self.assertEqual(
+                (data_dir / "dashboard.md").read_bytes(), dashboard_bytes
+            )
+
+    def test_profile_command_keeps_learning_evidence_untouched(self) -> None:
+        with _TempDirectory() as temporary:
+            data_dir = Path(temporary) / "private-study"
+            self._init(data_dir)
+            topic_id = self._recognition_topic()["id"]
+            _run_cli(
+                data_dir,
+                "record",
+                "--topic",
+                topic_id,
+                "--skill",
+                "recognition",
+                "--score",
+                "1",
+                "--max-score",
+                "1",
+                "--attempt-id",
+                "profile-update-keeps-evidence",
+            )
+            attempts_bytes = (data_dir / "attempts.jsonl").read_bytes()
+            state_bytes = (data_dir / "state.json").read_bytes()
+
+            _run_cli(data_dir, "profile", "--exam-date", "2027-05-22")
+
+            self.assertEqual(
+                (data_dir / "attempts.jsonl").read_bytes(), attempts_bytes
+            )
+            self.assertEqual((data_dir / "state.json").read_bytes(), state_bytes)
+            status = self._status(data_dir)
+            topic_record = _find_topic_record(status, topic_id)
+            attempt_counts = [
+                int(record.get("attempt_count", 0))
+                for record in (topic_record.get("mastery") or {}).values()
+                if isinstance(record, dict)
+            ]
+            self.assertGreaterEqual(
+                sum(attempt_counts),
+                1,
+                "profile update dropped recorded evidence from status",
+            )
+
+    def test_profile_command_requires_an_existing_profile(self) -> None:
+        with _TempDirectory() as temporary:
+            data_dir = Path(temporary) / "not-initialized"
+            rejected = _run_cli(
+                data_dir,
+                "profile",
+                "--daily-minutes",
+                "60",
+                expected_returncode=None,
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("不存在", rejected.stderr)
+            self.assertFalse(
+                data_dir.exists(),
+                "profile 未建档时不应创建目录或档案文件",
+            )
+
+    def test_profile_command_rejects_invalid_values_without_writing(self) -> None:
+        with _TempDirectory() as temporary:
+            data_dir = Path(temporary) / "private-study"
+            self._init(data_dir)
+            before = (data_dir / "profile.json").read_bytes()
+
+            for arguments in (
+                ("--daily-minutes", "0"),
+                ("--daily-minutes", "1441"),
+                ("--exam-date", "2027-13-40"),
+                ("--exam-date", "2027-05-22", "--clear-exam-date"),
+                (),
+            ):
+                with self.subTest(arguments=arguments):
+                    rejected = _run_cli(
+                        data_dir, "profile", *arguments, expected_returncode=None
+                    )
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertTrue(rejected.stderr.strip())
+                    self.assertEqual(
+                        (data_dir / "profile.json").read_bytes(), before
+                    )
+
+            cleared = _run_cli(data_dir, "profile", "--clear-exam-date")
+            self.assertIn("未设置", cleared.stdout)
+            profile = json.loads(
+                (data_dir / "profile.json").read_text(encoding="utf-8")
+            )
+            self.assertIsNone(profile["exam_date"])
+
     def test_every_command_refuses_a_copied_unignored_private_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as source_temporary:
+        _skip_if_repository_directories_are_read_only()
+        with _TempDirectory() as source_temporary:
             source = Path(source_temporary)
             self._init(source)
-            with tempfile.TemporaryDirectory(dir=REPO_ROOT) as unsafe_temporary:
+            with _TempDirectory(dir=REPO_ROOT) as unsafe_temporary:
                 unsafe = Path(unsafe_temporary)
                 for source_file in source.iterdir():
                     if source_file.is_file() and source_file.name != ".tutor.lock":
@@ -345,7 +574,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_record_keeps_right_and_wrong_evidence_and_is_idempotent(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
 
@@ -452,7 +681,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_one_correct_answer_is_not_mastery(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             _run_cli(
@@ -477,7 +706,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_record_requires_a_stable_item_id(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             rejected = subprocess.run(
@@ -501,6 +730,8 @@ class TutorAcceptanceTest(unittest.TestCase):
                 cwd=REPO_ROOT,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             self.assertNotEqual(rejected.returncode, 0)
@@ -509,7 +740,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_recognition_mastery_requires_enough_cross_day_evidence(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
 
@@ -608,7 +839,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_repeating_one_item_never_counts_as_independent_mastery(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for number in range(6):
@@ -636,7 +867,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_aggregate_topic_requires_coverage_of_declared_facets(self) -> None:
         topic_id = "K05.TEST_CMMI_PATTERNS"
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for number in range(6):
@@ -700,7 +931,7 @@ class TutorAcceptanceTest(unittest.TestCase):
                 item.get("skills", [])
             )
         )
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for number in range(6):
@@ -731,7 +962,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_case_mastery_requires_two_independent_items_48_hours_apart(self) -> None:
         topic_id = "C01.CASE_ATAM"
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for attempt_id, item_id, at in (
@@ -782,7 +1013,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_case_spacing_must_be_between_distinct_items(self) -> None:
         topic_id = "C01.CASE_ATAM"
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for attempt_id, item_id, at in (
@@ -813,7 +1044,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_essay_requires_a_full_timed_passing_essay_itself(self) -> None:
         topic_id = "P01.ESSAY_ARCHITECTURE"
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for attempt_id, item_id, score, maximum, mode in (
@@ -905,7 +1136,7 @@ class TutorAcceptanceTest(unittest.TestCase):
             )
 
     def test_cold_start_rotates_diagnostics_across_all_three_subjects(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
 
@@ -964,7 +1195,7 @@ class TutorAcceptanceTest(unittest.TestCase):
             self.assertEqual(target(), "essay")
 
     def test_first_comprehensive_diagnostic_starts_with_declared_core_domains(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             payload = _json_output(
@@ -990,7 +1221,7 @@ class TutorAcceptanceTest(unittest.TestCase):
             self.assertTrue(recommended.issubset(first_group))
 
     def test_last_three_days_only_recommends_existing_or_survival_material(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             payload = _json_output(
@@ -1021,7 +1252,7 @@ class TutorAcceptanceTest(unittest.TestCase):
                 )
 
     def test_weak_mock_subject_gets_non_equal_priority(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for subject, score, minute in (
@@ -1083,7 +1314,7 @@ class TutorAcceptanceTest(unittest.TestCase):
                 self.assertEqual(first_subject, "case")
 
     def test_danger_subject_remains_primary_while_overdue_safe_subject_is_maintained(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for subject, score, at in (
@@ -1133,7 +1364,7 @@ class TutorAcceptanceTest(unittest.TestCase):
             self.assertTrue(any(item["subject"] == "case" for item in items[1:]))
 
     def test_mock_is_complete_75_point_evidence_and_idempotent(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             arguments = (
@@ -1209,7 +1440,7 @@ class TutorAcceptanceTest(unittest.TestCase):
             - float(pair[1]["frequency_count"]),
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for topic, suffix in ((high, "high"), (low, "low")):
@@ -1260,7 +1491,7 @@ class TutorAcceptanceTest(unittest.TestCase):
     def test_mastered_case_strategy_track_yields_to_an_unseen_weak_track(self) -> None:
         primary = next(topic for topic in self.topics if topic["id"] == "C01.CASE_ATAM")
         fallback = next(topic for topic in self.topics if topic["id"] == "C02.CASE_DATABASE")
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for number, at in enumerate(
@@ -1306,7 +1537,7 @@ class TutorAcceptanceTest(unittest.TestCase):
             self.assertLess(ids.index(fallback["id"]), ids.index(primary["id"]))
 
     def test_configured_case_and_essay_routes_filter_unselected_tracks(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             _run_cli(
@@ -1375,7 +1606,7 @@ class TutorAcceptanceTest(unittest.TestCase):
             if {"recognition", "application"}.issubset(item.get("skills", []))
             and {"comprehensive", "case"}.issubset(item.get("subjects", []))
         )
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             for number in range(6):
@@ -1428,7 +1659,7 @@ class TutorAcceptanceTest(unittest.TestCase):
             if {"recognition", "application"}.issubset(item.get("skills", []))
             and {"comprehensive", "case"}.issubset(item.get("subjects", []))
         )
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             _run_cli(
@@ -1469,7 +1700,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_pending_wal_event_replays_without_double_count(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             initial_state = (data_dir / "state.json").read_bytes()
@@ -1515,7 +1746,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_missing_log_evidence_is_detected_and_repair_uses_the_log_as_truth(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             _run_cli(
@@ -1546,7 +1777,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_concurrent_records_are_serialized_without_lost_progress(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             processes: list[subprocess.Popen[str]] = []
@@ -1579,6 +1810,8 @@ class TutorAcceptanceTest(unittest.TestCase):
                         stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE,
                         text=True,
+                        encoding="utf-8",
+                        errors="replace",
                     )
                 )
             failures = []
@@ -1602,7 +1835,7 @@ class TutorAcceptanceTest(unittest.TestCase):
 
     def test_corrupt_state_is_not_overwritten_and_repair_recovers_it(self) -> None:
         topic_id = self._recognition_topic()["id"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with _TempDirectory() as temporary:
             data_dir = Path(temporary)
             self._init(data_dir)
             _run_cli(
@@ -1677,10 +1910,88 @@ class TutorAcceptanceTest(unittest.TestCase):
             self.assertTrue(repaired_counts, "repair lost the topic evidence")
             self.assertGreaterEqual(max(repaired_counts), 1)
 
+    def test_non_protocol_log_line_is_quarantined_instead_of_blocking_progress(self) -> None:
+        """回归：2026-12-04/06/07 三次手写 jsonl 导致进度静默丢失。
+
+        自定义字段（id/date/topic/score）的行必须先隔离保存，再让主日志
+        继续可用；隔离文件必须被 doctor 明确报出，不能当成"没发生过"。
+        """
+        topic_id = self._recognition_topic()["id"]
+        with _TempDirectory() as temporary:
+            data_dir = Path(temporary)
+            self._init(data_dir)
+            log = data_dir / "attempts.jsonl"
+            legacy = {"id": "a-20261206-legacy", "date": "2026-12-06", "score": 9}
+            with log.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(legacy, ensure_ascii=False) + "\n")
+
+            _run_cli(
+                data_dir,
+                "record",
+                "--topic",
+                topic_id,
+                "--skill",
+                "recognition",
+                "--score",
+                "1",
+                "--max-score",
+                "1",
+                "--attempt-id",
+                "after-legacy-line",
+                "--at",
+                "2026-12-06T20:30:00+08:00",
+            )
+
+            kept = [
+                json.loads(line)
+                for line in log.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertNotIn("a-20261206-legacy", {item["attempt_id"] for item in kept})
+            self.assertIn("after-legacy-line", {item["attempt_id"] for item in kept})
+
+            quarantines = sorted(data_dir.glob("attempts.quarantine-*.jsonl"))
+            self.assertTrue(quarantines, "非协议行必须先落隔离文件")
+            raw = "\n".join(path.read_text(encoding="utf-8") for path in quarantines)
+            self.assertIn("a-20261206-legacy", raw)
+
+            doctor = _run_cli(data_dir, "doctor", "--json", expected_returncode=None)
+            self.assertNotEqual(doctor.returncode, 0, "隔离文件必须让 doctor 明确报错")
+            self.assertIn("quarantine", doctor.stdout)
+
+            repaired = _run_cli(
+                data_dir,
+                "record",
+                "--topic",
+                topic_id,
+                "--skill",
+                "recognition",
+                "--score",
+                "1",
+                "--max-score",
+                "1",
+                "--attempt-id",
+                "a-20261206-legacy",
+                "--at",
+                "2026-12-06T00:30:00+08:00",
+            )
+            self.assertEqual(repaired.returncode, 0, repaired.stderr)
+            q_doctor = _run_cli(data_dir, "doctor", expected_returncode=None)
+            self.assertIn("quarantine", q_doctor.stdout)
+
+            # 按协议重录完成后，把原始隔离行归档（保留证据、不再计入待处理）
+            for path in data_dir.glob("attempts.quarantine-*.jsonl"):
+                path.rename(path.with_name(path.name + ".raw"))
+            final_doctor = _run_cli(data_dir, "doctor", expected_returncode=None)
+            self.assertEqual(
+                final_doctor.returncode, 0, final_doctor.stdout + final_doctor.stderr
+            )
+
 
 class RepositoryContractTest(unittest.TestCase):
     def test_init_refuses_an_unignored_directory_inside_the_repository(self) -> None:
-        with tempfile.TemporaryDirectory(dir=REPO_ROOT) as temporary:
+        _skip_if_repository_directories_are_read_only()
+        with _TempDirectory(dir=REPO_ROOT) as temporary:
             data_dir = Path(temporary)
             rejected = _run_cli(
                 data_dir,
@@ -1699,6 +2010,8 @@ class RepositoryContractTest(unittest.TestCase):
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         )
         self.assertEqual(tracked.stdout.strip(), "", ".study must never be tracked")
