@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "verified_on": "2026-12-18",
+  "policy": "只允许收录经搜索命中或人工打开验证的地址；how 字段记录验证方式，未逐页打开的一律写 web_search 命中。教案生成器不得编造 URL。",
+  "resources": [
+    {
+      "topics": [
+        "K12.PATTERNS_SOA_MICROSERVICES"
+      ],
+      "kind": "video",
+      "title": "java进阶教程之 webservice 深入浅出（黑马程序员）",
+      "url": "https://www.bilibili.com/video/BV15t411S7V1?p=3",
+      "source": "bilibili",
+      "covers": "webservice 术语：开发规范、SOAP、UDDI、WSDL 的作用与边界",
+      "how": "web_search 命中（2026-12-18）",
+      "last_verified": "2026-12-18",
+      "reading_minutes": 40,
+      "keywords": [
+        "webservice 术语",
+        "SOAP 协议",
+        "UDDI 注册中心",
+        "WSDL 三要素"
+      ]
+    },
+    {
+      "topics": [
+        "K12.PATTERNS_SOA_MICROSERVICES"
+      ],
+      "kind": "doc",
+      "title": "WSDL / UDDI 概念（菜鸟教程）",
+      "url": "https://www.runoob.com/wsdl/wsdl-uddi.html",
+      "source": "runoob",
+      "covers": "UDDI 目录服务与 WSDL 描述的分工：做什么/怎么用/在哪里",
+      "how": "web_search 命中（2026-12-18）",
+      "last_verified": "2026-12-18",
+      "reading_minutes": 10,
+      "keywords": [
+        "WSDL 作用",
+        "UDDI 目录",
+        "服务发现 WSDL UDDI 区别"
+      ]
+    },
+    {
+      "topics": [
+        "K04.ARCH_STYLES_ABSD"
+      ],
+      "kind": "video",
+      "title": "软件体系结构（北京交通大学 · 中国大学 MOOC）",
+      "url": "https://www.icourse163.org/learn/SDU-1207223804",
+      "source": "icourse163",
+      "covers": "体系结构风格：分层、管道-过滤器、事件驱动、仓库；面向对象设计原则",
+      "how": "web_search 命中（2026-12-18）",
+      "last_verified": "2026-12-18",
+      "reading_minutes": 45,
+      "keywords": [
+        "软件体系结构风格",
+        "管道-过滤器",
+        "事件驱动架构",
+        "体系结构风格对比"
+      ]
+    },
+    {
+      "topics": [
+        "K04.ARCH_STYLES_ABSD"
+      ],
+      "kind": "doc",
+      "title": "5 大软件架构风格详解",
+      "url": "https://zhuanlan.zhihu.com/p/692764692",
+      "source": "zhihu",
+      "covers": "管道-过滤器：构件=过滤器、连接件=管道；各风格优缺点对照",
+      "how": "web_search 命中（2026-12-18）",
+      "last_verified": "2026-12-18",
+      "reading_minutes": 15,
+      "keywords": [
+        "五大架构风格",
+        "管道过滤器 构件 连接件",
+        "仓库风格 何时用"
+      ]
+    },
+    {
+      "topics": [
+        "K09.QUALITY_SCENARIOS",
+        "K19.ATAM_TACTICS",
+        "C01.CASE_ATAM",
+        "P06.ESSAY_ATAM"
+      ],
+      "kind": "doc",
+      "title": "软考系统架构设计师：软件架构评估与软件质量属性",
+      "url": "https://developer.cloud.tencent.com/article/2260280",
+      "source": "tencent-cloud",
+      "covers": "六元组、质量属性战术、敏感点/权衡点/风险点、场景法评估",
+      "how": "web_search 命中（2026-12-18）",
+      "last_verified": "2026-12-18",
+      "reading_minutes": 20,
+      "keywords": [
+        "质量属性六元组",
+        "质量属性战术",
+        "敏感点 权衡点 风险点",
+        "ATAM 效用树"
+      ]
+    },
+    {
+      "topics": [
+        "K04.ARCH_STYLES_ABSD",
+        "K12.PATTERNS_SOA_MICROSERVICES",
+        "K09.QUALITY_SCENARIOS",
+        "C04.CASE_MICROSERVICE",
+        "P04.ESSAY_MICROSERVICE"
+      ],
+      "kind": "video",
+      "title": "系统架构设计师（软考高级）系统课",
+      "url": "https://www.bilibili.com/video/BV1a9tZzzE3n/",
+      "source": "bilibili",
+      "covers": "综合知识主线：风格、SOA/微服务、质量属性与架构评估",
+      "how": "web_search 命中（2026-12-18）",
+      "last_verified": "2026-12-18",
+      "reading_minutes": 60,
+      "keywords": [
+        "架构风格选型",
+        "微服务拆分",
+        "服务注册发现",
+        "质量属性场景"
+      ]
+    }
+  ]
+}
